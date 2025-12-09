@@ -73,11 +73,13 @@ struct cpu_stats {
   uint64_t decode_full = 0;
   uint64_t L1otp_miss = 0;
   uint64_t L2otp_miss = 0;
+  uint64_t L1otp_miss_L2BTB = 0;
+  uint64_t L2otp_miss_L2BTB = 0;
   uint64_t branch_type_confusion = 0;
+  uint64_t non_branch_type_confusion = 0;
   uint64_t index_collision = 0;
   uint64_t tag_collision = 0;
   uint64_t cond_match_uncond = 0;
-  uint64_t non_branch_type_confusion = 0;
 
   std::array<long long, 8> total_branch_types = {};
   std::array<long long, 8> branch_type_misses = {};
@@ -213,10 +215,22 @@ public:
 
     virtual void impl_initialize_btb() = 0;
     virtual void impl_update_btb(uint64_t ip, uint64_t predicted_target, uint8_t taken, uint8_t branch_type) = 0;
-    virtual std::tuple<uint64_t, uint8_t, uint8_t> impl_btb_prediction(uint64_t ip, int &index_collision, int &tag_collision) = 0;
-    virtual void impl_invalidate_btb(uint64_t ip) = 0;
+    virtual std::tuple<uint64_t, uint8_t, uint8_t> impl_btb_prediction(uint64_t ip, bool is_branch, int &index_collision, int &tag_collision) = 0;
+    virtual bool impl_L1_otp_cache_hit(uint64_t ip) = 0;
+    virtual bool impl_L2_otp_cache_hit(uint64_t ip) = 0;
+    virtual uint64_t impl_get_cur_cipher(uint64_t ipRandCache, uint64_t key, uint32_t region_offset) = 0;
+    virtual std::pair <uint64_t,uint64_t> impl_get_ciphers(uint64_t ipRandCache, uint64_t cur_key, uint64_t prev_key) = 0;
+    virtual bool impl_L1_rp_cache_hit_for_l2BTB(uint64_t ip) = 0;
+    virtual bool impl_L2_rp_cache_hit_for_l2BTB(uint64_t ip) = 0;
+    virtual std::pair <uint64_t,bool> impl_get_cmprsd_tag(uint64_t orig_ip, uint64_t tag0_width, uint64_t tag0_start_pos) = 0;
+    virtual uint64_t impl_get_orig_tag(uint64_t cmprsd_tag, uint64_t tag0_width) = 0;
+    virtual uint64_t impl_get_cmprsd_tag_otp_cache(uint64_t ipRandCache, uint64_t region_offset, uint64_t index_width) = 0;
+    virtual uint64_t impl_get_orig_tag_otp_cache(uint64_t ipRandCache, uint64_t region_offset, uint64_t index_width) = 0;
     virtual uint64_t impl_ras_prediction(uint64_t ip)=0;
     virtual uint64_t impl_ibt_prediction(uint64_t ip)=0;
+    //virtual uint64_t impl_get_cur_cipher(uint64_t ipRandCache, uint64_t key) = 0;
+    //virtual void impl_check_and_evict(uint64_t ip) = 0;
+    //virtual void impl_early_evict(uint64_t ip) = 0;
   };
 
   template <unsigned long long B_FLAG, unsigned long long T_FLAG>
@@ -230,10 +244,23 @@ public:
 
     void impl_initialize_btb();
     void impl_update_btb(uint64_t ip, uint64_t predicted_target, uint8_t taken, uint8_t branch_type);
-    std::tuple<uint64_t, uint8_t, uint8_t> impl_btb_prediction(uint64_t ip, int &index_collision, int &tag_collision);
-    void impl_invalidate_btb(uint64_t ip);
+    std::tuple<uint64_t, uint8_t, uint8_t> impl_btb_prediction(uint64_t ip, bool is_branch, int &index_collision, int &tag_collision);
+    bool impl_L1_otp_cache_hit(uint64_t ip);
+    bool impl_L2_otp_cache_hit(uint64_t ip);
+    uint64_t impl_get_cur_cipher(uint64_t ipRandCache, uint64_t key, uint32_t region_offset);
+    std::pair <uint64_t,uint64_t> impl_get_ciphers(uint64_t ipRandCache, uint64_t cur_key, uint64_t prev_key);
+    bool impl_L1_rp_cache_hit_for_l2BTB(uint64_t ip);
+    bool impl_L2_rp_cache_hit_for_l2BTB(uint64_t ip);
+    std::pair <uint64_t,bool> impl_get_cmprsd_tag(uint64_t orig_ip, uint64_t tag0_width, uint64_t tag0_start_pos);
+    uint64_t impl_get_orig_tag(uint64_t cmprsd_tag, uint64_t tag0_width);
+    uint64_t impl_get_cmprsd_tag_otp_cache(uint64_t ipRandCache, uint64_t region_offset, uint64_t index_width);
+    uint64_t impl_get_orig_tag_otp_cache(uint64_t cmprsd_tag, uint64_t region_offset, uint64_t index_width);
     uint64_t impl_ras_prediction(uint64_t ip);
     uint64_t impl_ibt_prediction(uint64_t ip);
+
+    //uint64_t impl_get_cur_cipher(uint64_t ipRandCache, uint64_t key) = 0;
+    //void impl_check_and_evict(uint64_t ip);
+    //void impl_early_evict(uint64_t ip);
   };
 
   std::unique_ptr<module_concept> module_pimpl;
@@ -250,16 +277,29 @@ public:
   {
     module_pimpl->impl_update_btb(ip, predicted_target, taken, branch_type);
   }
-  std::tuple<uint64_t, uint8_t, uint8_t> impl_btb_prediction(uint64_t ip,  int &index_collision, int &tag_collision) { return module_pimpl->impl_btb_prediction(ip, index_collision, tag_collision); }
+  std::tuple<uint64_t, uint8_t, uint8_t> impl_btb_prediction(uint64_t ip, bool is_branch, int &index_collision, int &tag_collision) { return module_pimpl->impl_btb_prediction(ip, is_branch, index_collision, tag_collision); }
+  bool impl_L1_otp_cache_hit(uint64_t ip) { return module_pimpl->impl_L1_otp_cache_hit(ip); }
+  bool impl_L2_otp_cache_hit(uint64_t ip) { return module_pimpl->impl_L2_otp_cache_hit(ip); }
+  uint64_t impl_get_cur_cipher(uint64_t ipRandCache, uint64_t key, uint32_t region_offset) { return  module_pimpl->impl_get_cur_cipher(ipRandCache,key,region_offset); }
+  std::pair <uint64_t,uint64_t> impl_get_ciphers(uint64_t ipRandCache, uint64_t cur_key, uint64_t prev_key) {return module_pimpl->impl_get_ciphers(ipRandCache,cur_key,prev_key);}
+  bool impl_L1_rp_cache_hit_for_l2BTB(uint64_t ip) { return module_pimpl->impl_L1_rp_cache_hit_for_l2BTB(ip); }
+  bool impl_L2_rp_cache_hit_for_l2BTB(uint64_t ip) { return module_pimpl->impl_L2_rp_cache_hit_for_l2BTB(ip); }
+
+  std::pair <uint64_t,bool> impl_get_cmprsd_tag(uint64_t orig_ip, uint64_t tag0_width, uint64_t tag0_start_pos) { return module_pimpl->impl_get_cmprsd_tag(orig_ip, tag0_width, tag0_start_pos); }
+  uint64_t impl_get_orig_tag(uint64_t cmprsd_tag, uint64_t tag0_width) {return module_pimpl->impl_get_orig_tag(cmprsd_tag, tag0_width); }
+  
+  uint64_t impl_get_cmprsd_tag_otp_cache(uint64_t ipRandCache, uint64_t region_offset, uint64_t index_width) { return module_pimpl->impl_get_cmprsd_tag_otp_cache(ipRandCache,region_offset,index_width); }
+  uint64_t impl_get_orig_tag_otp_cache(uint64_t cmprsd_tag, uint64_t region_offset, uint64_t index_width) {return module_pimpl->impl_get_orig_tag_otp_cache(cmprsd_tag,region_offset,index_width); }
+
 
   uint64_t impl_ras_prediction(uint64_t ip) { return module_pimpl->impl_ras_prediction(ip); }
 
   uint64_t impl_ibt_prediction(uint64_t ip) { return module_pimpl->impl_ibt_prediction(ip); }
-  
-  void impl_invalidate_btb(uint64_t ip) {
-     module_pimpl->impl_invalidate_btb(ip);
-  }
 
+
+  //uint64_t impl_get_cur_cipher(uint64_t ipRandCache, uint64_t key) { return  module_pimpl->impl_get_cur_cipher(ipRandCache,key); }
+  //void impl_check_and_evict(uint64_t ip) { return module_pimpl->impl_check_and_evict(ip); }
+  //void impl_early_evict(uint64_t ip) { return module_pimpl->impl_early_evict(ip); }
 
   class builder_conversion_tag
   {

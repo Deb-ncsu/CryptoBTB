@@ -41,26 +41,18 @@ namespace detail
 template <typename T>
 struct table_tagger_btb {
   auto operator()(const T& t, int level, int num_btb_sets) const { 
-    int btb_index_width = lg2(num_btb_sets);
-    if (level==2) {
-        uint64_t X1 = (t.tag() >> btb_index_width) & 0xFFFF;
-        uint64_t X2 = (t.tag() >> (btb_index_width+16)) & 0xFFFF;
-        //std::cout << " L1BTB tag " << (X1 ^ X2) << std::endl;
-        return (X1 ^ X2);
-    } else if (level==1) {
 
-        //uint64_t X1 = (t.tag() >> btb_index_width) & 0xFFFF;
-        //uint64_t X2 = (t.tag() >> (btb_index_width+16)) & 0xFFFF;
-        uint64_t X1 = (t.tag() >> 10) & 0xFFFF;
-        uint64_t X2 = (t.tag() >> (10+16)) & 0xFFFF;
-	uint64_t lower_pc_bit_width = 10-btb_index_width;
-	uint64_t tag = (t.tag() >> btb_index_width) & ((1<< lower_pc_bit_width)-1);
-	tag = tag | ((X1 ^ X2) << lower_pc_bit_width);
-        //std::cout << " ip " << t.tag() << " L1BTB tag " <<  tag << std::endl;
-        return tag;
-	//return t.tag();
-    }
-    return t.tag();
+//      return t.tag();
+//    int btb_index_width = lg2(num_btb_sets);
+//    if (level==2) {
+//        uint64_t X1 = (t.tag() >> btb_index_width) & 0xFFFF;
+//        uint64_t X2 = (t.tag() >> (btb_index_width+16)) & 0xFFFF;
+//        //std::cout << (X1 ^ X2) << std::endl;
+//        return (X1 ^ X2);
+//    } else if (level==1) {
+//        return t.tag();
+//    }
+      return t.tag();
   }
 };
 } // namespace detail
@@ -132,8 +124,7 @@ public:
 
     if (hit == set_end)
       return std::nullopt;
-    
-    //std::cout << " hit ip " << hit->data.ip_tag  << std::endl;
+
     hit->last_used = ++access_count;
     return hit->data;
   }
@@ -191,7 +182,6 @@ public:
   //    hit->last_used = 0;
   //}
 
-  //std::optional<value_type> fill(const value_type& elem)
   void fill(const value_type& elem)
   {
     auto tag = tag_projection(elem,LEVEL,NUM_SET);
@@ -206,7 +196,7 @@ public:
         int val = distr(eng);
         *(set_begin+val) = {++access_count, elem};
     }*/
-    //value_type evicted_data; 
+    
     if (set_begin != set_end) {
       auto [miss, hit] = std::minmax_element(set_begin, set_end, match_and_check(tag));
 
@@ -215,14 +205,12 @@ public:
       	invalidated = false;
         //std::cout << " hit " << std::endl; 
       } else {
-	    if (miss->last_used > 0) { 
+	        if (miss->last_used > 0) { 
             int val = distr(eng);
-	    assert (val < NUM_WAY); 
-      	    //std::cout << " evicting " << val << std::endl;
-	    evicted_data = (set_begin+val)->data;
+	          //std::cout << " evicting " << val << std::endl;
+	          evicted_data = (set_begin+val)->data;
             *(set_begin+val) = {++access_count, elem};
             invalidated = true;
-            //return evicted_data;
           } else {
 	            // this condition will be executed if there is an 
               // exisiting invalid entry
@@ -232,7 +220,6 @@ public:
             //std::cout << " miss " << invalidated << std::endl;
       }
     }
-    //return {};
   }
 
  /* void early_invalidate(uint64_t region, int offset, uint64_t phase) {
@@ -251,7 +238,7 @@ public:
   {
     auto [set_begin, set_end] = get_set_span(elem);
     auto hit = std::find_if(set_begin, set_end, match_func(elem));
-    hit->last_used = 0;
+
     if (hit == set_end)
       return std::nullopt;
 
@@ -280,14 +267,12 @@ public:
   }
 
   // eng(rd()), distr(0, ways - 1)
-  /*
-  rand_table(std::size_t sets, std::size_t ways, std::size_t level, SetProj set_proj, TagProj tag_proj)
-      : set_projection(set_proj), tag_projection(tag_proj), NUM_SET(sets), NUM_WAY(ways), LEVEL(level), eng(rd()), distr(0, ways - 1) 
-  {
-    std::cout << " I am here " << level << std::endl;
-    assert(sets == 0 || sets == (1ull << lg2(sets)));
-  }
-*/
+  //rand_table(std::size_t sets, std::size_t ways, std::size_t level, SetProj set_proj, TagProj tag_proj)
+  //    : set_projection(set_proj), tag_projection(tag_proj), NUM_SET(sets), NUM_WAY(ways), LEVEL(level), eng(rd()), distr(0, ways - 1) 
+  //{
+  //  std::cout << " I am here " << level << std::endl;
+  //  assert(sets == 0 || sets == (1ull << lg2(sets)));
+  //}
 
   rand_table(std::size_t sets, std::size_t ways, std::size_t level, SetProj set_proj, TagProj tag_proj)
       : set_projection(set_proj), tag_projection(tag_proj), NUM_SET(sets), NUM_WAY(ways), LEVEL(level), eng(257347117), distr(0, ways - 1) 
@@ -295,7 +280,6 @@ public:
     std::cout << " I am here " << level << std::endl;
     assert(sets == 0 || sets == (1ull << lg2(sets)));
   }
-
 
   rand_table(std::size_t sets, std::size_t ways, std::size_t level, SetProj set_proj) : rand_table(sets, ways, level, set_proj, {}) {}
   rand_table(std::size_t sets, std::size_t ways, std::size_t level) : rand_table(sets, ways, level, {}, {}) {}

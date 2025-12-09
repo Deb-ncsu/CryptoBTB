@@ -118,6 +118,23 @@ public:
     //hit->last_used = ++access_count;
     return hit->data;
   }
+  
+  uint64_t return_pos(const value_type& elem)
+  {
+    auto [set_begin, set_end] = get_set_span(elem);
+    auto hit = std::find_if(set_begin, set_end, match_func(elem));
+
+    assert(hit != set_end);
+
+    return (hit - set_begin);
+  }
+
+
+  std::optional<value_type> get_entry(int pos)
+  {
+    assert (pos < NUM_WAY);
+    return block[pos].data;
+  }
 
   int return_lru_pos(const value_type& elem) {
 	auto [set_begin, set_end] = get_set_span(elem);
@@ -167,6 +184,13 @@ public:
     }
   }
 
+  void early_invalidate(uint64_t region, int offset, uint64_t phase) {
+  	for (auto it = block.begin(); it < block.end(); it++) {
+		if (((tag_projection(it->data) >> (offset-2)) == region) && (it->data.phase!= phase)) {
+			it->last_used=1;
+		}
+	}
+  }
   void invalidate_all() {
     std::for_each(block.begin(), block.end(), [](auto& cur_block) {
         cur_block.last_used = 0;
@@ -182,7 +206,16 @@ public:
 
     return std::exchange(*hit, {}).data;
   }
-  
+  std::vector <std::optional<value_type>> early_evict_cand(const value_type& elem) {
+        std::vector <std::optional<value_type>> vec;
+	auto [set_begin, set_end] = get_set_span(elem);
+	for (auto it = set_begin; it != set_end; it++) { 
+        	if (it->last_used > 0)
+			vec.push_back(it->data);
+	}
+   	return vec; 
+  }
+
     void invalidate_modif(const value_type& elem)
   {
     auto [set_begin, set_end] = get_set_span(elem);

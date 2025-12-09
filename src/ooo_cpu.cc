@@ -35,8 +35,18 @@
 //#define IDEAL_PHT
 #define ELEM_DIB
 //#define IDEAL_FETCH
-//#define HIER_OTP_CACHE
-#define ENC_LAT 0
+#define HIER_OTP_CACHE
+#define L2_OTP_CACHE_LAT 1
+#define CIPHER_COMP_LAT 3
+#define SHADOW_TAG_LAT 1
+#define SHADOW_TAG_MISPRED_LAT 1
+//#define IDEAL_L1OTP
+//#define IDEAL_OTP
+//#define L2_OTP_CACHE_LAT 0
+//#define CIPHER_COMP_LAT 0
+//#define SHADOW_TAG_LAT 0
+//#define SHADOW_TAG_MISPRED_LAT 0
+//#define SHADOW_TAG_LAT 0
 std::chrono::seconds elapsed_time();
 
 long O3_CPU::operate()
@@ -122,8 +132,20 @@ void O3_CPU::initialize_instruction()
   /*if (!(current_cycle >= fetch_resume_cycle)) {
   	printf ("Inserting Bubble %lu \n", current_cycle);
   }*/
+  /*if (!std::empty(input_queue)) {
+	uint64_t start_ip = input_queue.front().ip;
+	int count = instrs_to_read_this_cycle;
+  	while (count>0) {
+  		//impl_check_and_evict(start_ip);
+  		impl_early_evict(start_ip++);
+		count--;
+  	}
+  }*/
+
   while (current_cycle >= fetch_resume_cycle && instrs_to_read_this_cycle > 0 && !std::empty(input_queue)) {
     instrs_to_read_this_cycle--;
+    //impl_check_and_evict(input_queue.front().ip);
+    //impl_early_evict(input_queue.front().ip);
 
     auto stop_fetch = do_init_instruction(input_queue.front());
     if (stop_fetch)
@@ -166,51 +188,133 @@ void do_stack_pointer_folding(ooo_model_instr& arch_instr)
 bool O3_CPU::do_predict_branch(ooo_model_instr& arch_instr)
 {
   bool stop_fetch = false;
-
+  // printf ("ip %lu type %d \n", arch_instr.ip, arch_instr.branch_type);
   // handle branch prediction for all instructions as at this point we do not know if the instruction is a branch
   sim_stats.total_branch_types[arch_instr.branch_type]++;
   uint64_t predicted_branch_target; uint8_t always_taken; uint8_t btbLoc;
+   bool L1_OTP_hit = true;
+  /*#ifdef HIER_OTP_CACHE
+     bool L1_OTP_hit = impl_L1_otp_cache_hit(arch_instr.ip);
+     if (!L1_OTP_hit) {
+     	sim_stats.L1otp_miss++;
+     	stop_fetch= true;
+     }
+  #endif*/
+  #ifdef HIER_OTP_CACHE
+    L1_OTP_hit = impl_L1_otp_cache_hit(arch_instr.ip);
+    bool L2_OTP_hit = true;
+    if (!L1_OTP_hit) {
+        sim_stats.L1otp_miss++;
+        stop_fetch= true;
+        /*#ifdef IDEAL_L1OTP
+          stop_fetch= false;
+          L1_OTP_hit = true;
+        #else 
+          stop_fetch= true;
+        #endif*/ 
+        L2_OTP_hit = impl_L2_otp_cache_hit(arch_instr.ip);
+        if (!L2_OTP_hit) {
+                sim_stats.L2otp_miss++;
+                stop_fetch = true;
+                fetch_resume_cycle = current_cycle + CIPHER_COMP_LAT;
+        }
+    }
+   
+    bool L1_RP_hit_for_L2 = impl_L1_rp_cache_hit_for_l2BTB(arch_instr.ip);
+    bool L2_RP_hit_for_L2 = true;
+    if (!L1_RP_hit_for_L2) {
+        
+        sim_stats.L1otp_miss_L2BTB++;
+        if (L1_OTP_hit) {
+		//sim_stats.L1otp_miss_L2BTB++;
+                stop_fetch= true;
+                L1_OTP_hit = false;
+        }
 
+        L2_RP_hit_for_L2 = impl_L2_rp_cache_hit_for_l2BTB(arch_instr.ip);
+
+        if (!L2_RP_hit_for_L2) {
+        	sim_stats.L2otp_miss_L2BTB++;
+              //printf ("I am here \n");
+              if (L2_OTP_hit) {
+                  //sim_stats.L2otp_miss_L2BTB++;
+                  stop_fetch = true;
+                  fetch_resume_cycle = current_cycle + CIPHER_COMP_LAT;
+                  L2_OTP_hit = false;
+              }
+        }
+    }
+
+    #ifdef IDEAL_L1OTP
+        if (!L1_OTP_hit) {
+            stop_fetch= false;
+            L1_OTP_hit = true;
+        }
+    #endif
+
+    #ifdef IDEAL_OTP
+        if (!L1_OTP_hit) {
+            stop_fetch= false;
+            L1_OTP_hit = true;
+        }
+
+        if (!L2_OTP_hit) {
+            stop_fetch= false;
+            L2_OTP_hit = true;
+            fetch_resume_cycle = current_cycle+1;
+        }
+    #endif
+
+  #endif
+
+
+  
   int index_collision=0, tag_collision=0;
-  std::tuple<uint64_t, uint8_t, uint8_t> result = impl_btb_prediction(arch_instr.ip, index_collision, tag_collision);
+  std::tuple<uint64_t, uint8_t, uint8_t> result = impl_btb_prediction(arch_instr.ip, arch_instr.is_branch, index_collision, tag_collision);
   predicted_branch_target = std::get<0>(result);
   always_taken = std::get<1>(result);
   btbLoc = (uint8_t) std::get<2>(result);
-  
-  //printf ("btb_return %lu %lu %d %d \n", arch_instr.ip, predicted_branch_target, always_taken, btbLoc);
-
   //[predicted_branch_target, always_taken, btbLoc] = impl_btb_prediction(arch_instr.ip);
   // write an assertion here
   // printf ("btbLoc %d \n", btbLoc);
-  // std::cout << " btbLoc " << (int) btbLoc << " predicted_branch_target " << predicted_branch_target << std::endl; 
+  //std::cout << " btbLoc " << (int) btbLoc << " ip " << arch_instr.ip << " predicted_branch_target " << predicted_branch_target << std::endl; 
+  //fflush (stdout);
   //assert (btbLoc==0 || predicted_branch_target!=0);
   //assert (btbLoc==0 || predicted_branch_target!=0);
   arch_instr.branch_prediction = impl_predict_branch(arch_instr.ip) || always_taken;
   if (arch_instr.branch_prediction == 0)
     predicted_branch_target = 0;
-  
 
-  //if ((index_collision || tag_collision) && arch_instr.branch_prediction && predicted_branch_target != 0) {
+    //if ((index_collision || tag_collision) && arch_instr.branch_prediction && predicted_branch_target != 0) {
+  // only count the collisions if the targets are different  
   if ((index_collision || tag_collision) && predicted_branch_target != arch_instr.branch_target) {
         if (index_collision)
            sim_stats.index_collision++;
         else if (tag_collision)
            sim_stats.tag_collision++;
-	arch_instr.branch_misfetched = 1;
 
-	if (!arch_instr.is_branch) {
-		if (!warmup) {
-			fetch_resume_cycle = std::numeric_limits<uint64_t>::max();
-        		stop_fetch = true;
-        		arch_instr.branch_mispredicted = 1;
-			sim_stats.non_branch_type_confusion++;
-  			//std::cout << " type_confusion " << arch_instr.ip << std::endl;
-		}
-		impl_invalidate_btb(arch_instr.ip);
+	if (index_collision || tag_collision) {
+        	arch_instr.branch_misfetched = 1;
+        	sim_stats.branch_type_confusion++;
 	}
+
+        if (!arch_instr.is_branch) {
+		//assert (index_collision || tag_collision);
+                
+		if (!warmup) {
+                        fetch_resume_cycle = std::numeric_limits<uint64_t>::max();
+                        stop_fetch = true;
+                        arch_instr.branch_mispredicted = 1;
+                        sim_stats.non_branch_type_confusion++;
+                        //std::cout << " type_confusion " << arch_instr.ip << std::endl;
+                }
+
+		// Do not need to call invalidation separately as the btb_prediction 
+		// invalidates for such hits 
+		// go through the prediction function in basic_btb.cc
+        }
   }
 
-  //assert (!tag_collision);
 
   if (arch_instr.is_branch) {
 	  //std::cout << " Branch encountered " << std::endl;
@@ -285,58 +389,91 @@ bool O3_CPU::do_predict_branch(ooo_model_instr& arch_instr)
       		  // we have to do then
       		}
 
-                // for return and IBT
-                //printf ("%d %d %d %lu %lu \n", tag_collision, index_collision, btbLoc, predicted_branch_target, arch_instr.branch_target);
-		fflush (stdout);
-		if (arch_instr.branch_type == BRANCH_RETURN) {
+      		if (arch_instr.branch_type == BRANCH_RETURN) {
                         arch_instr.ras_target = impl_ras_prediction(arch_instr.ip);
                         //printf ("%lu %lu %lu \n", predicted_branch_target, arch_instr.ras_target, arch_instr.branch_target);
                         //if (arch_instr.ras_target==arch_instr.branch_target)
-                        //        assert(tag_collision || index_collision || btbLoc==0);
+                        //        assert(arch_instr.branch_misfetched || btbLoc==0);
                 }
 
                 if ((arch_instr.branch_type == BRANCH_INDIRECT) || (arch_instr.branch_type == BRANCH_INDIRECT_CALL)) {
                         arch_instr.ibt_target = impl_ibt_prediction(arch_instr.ip);
                         //if (arch_instr.ibt_target==arch_instr.branch_target)
-                        //        assert(tag_collision || index_collision || btbLoc == 0);
+                        //        assert(arch_instr.branch_misfetched || btbLoc == 0);
                 }
 
       //}
     } else {
-          
+        #ifdef HIER_OTP_CACHE
+            // we need to stall the fetch
+            // only if it is an OTP miss. If it is an 
+            // OTP cache hit, stop_fetch would depend on whether the branch 
+            // is taken 
+            if (L1_OTP_hit) {
+                    stop_fetch= arch_instr.branch_taken;
+            }
+        #else
       		stop_fetch = arch_instr.branch_taken; // if correctly predicted taken, then we can't fetch anymore instructions this cycle
+	      #endif
       if (arch_instr.branch_taken) {
-	   //printf (" Taken Branch encountered\n");
-           #ifdef IDEAL_BTB
-	      //printf (" Taken Branch encountered, cycle %lu \n", current_cycle);
-	     /* if (arch_instr.branch_type == BRANCH_INDIRECT || arch_instr.branch_type == BRANCH_INDIRECT_CALL)
-		      fetch_resume_cycle = current_cycle + 2;
-	      else 
-	      	      fetch_resume_cycle = current_cycle + 2;*/
-           #else
+	    //printf (" Taken Branch encountered\n");
+      #ifdef IDEAL_BTB
+          //printf (" Taken Branch encountered, cycle %lu \n", current_cycle);
+          /* if (arch_instr.branch_type == BRANCH_INDIRECT || arch_instr.branch_type == BRANCH_INDIRECT_CALL)
+              fetch_resume_cycle = current_cycle + 2;
+          else 
+              fetch_resume_cycle = current_cycle + 2;*/
+      #else
 	       if (btbLoc == 3) {
-		   assert (false);
-		   fetch_resume_cycle = current_cycle + 5;
-	       } else if (btbLoc == 2) {
-                 // 4 cycle access time will cause a 3 
-                 // cycle bubble in the pipeline
-                 fetch_resume_cycle = current_cycle + 4 + ENC_LAT;
-                 //printf (" L2 BTB hit \n");	
-		              sim_stats.L1btb_miss++;
-               } else if (btbLoc == 1) {
-		 //if (arch_instr.branch_type == BRANCH_INDIRECT || arch_instr.branch_type == BRANCH_INDIRECT_CALL)
-                 //     fetch_resume_cycle = current_cycle + 2;
-                 //else
-                 //     fetch_resume_cycle = current_cycle + 2;
-                	 fetch_resume_cycle = current_cycle + 1 + ENC_LAT;
+            if (L1_OTP_hit)
+                fetch_resume_cycle = current_cycle + 1 + SHADOW_TAG_LAT;
+            else if (L2_OTP_hit) {
+                  fetch_resume_cycle = current_cycle + 1 + SHADOW_TAG_LAT + L2_OTP_CACHE_LAT;
+            } else { 
+                  fetch_resume_cycle = current_cycle + 1 + SHADOW_TAG_LAT + CIPHER_COMP_LAT;
+              //sim_stats.L1otp_miss++;
+            }
+	        } else if (btbLoc == 2) {
+            // 4 cycle access time will cause a 3 
+            // cycle bubble in the pipeline
+            if (L1_OTP_hit)
+                fetch_resume_cycle = current_cycle + 4;
+            else if (L2_OTP_hit) {
+                  fetch_resume_cycle = current_cycle + 4 + L2_OTP_CACHE_LAT;
+            } else { 
+                  fetch_resume_cycle = current_cycle + 4 + CIPHER_COMP_LAT;
+              //sim_stats.L1otp_miss++;
+            }
+            //fetch_resume_cycle = current_cycle + 4;
+            //printf (" L2 BTB hit \n");	
+		        sim_stats.L1btb_miss++;
+          } else if (btbLoc == 1) {
+            //if (arch_instr.branch_type == BRANCH_INDIRECT || arch_instr.branch_type == BRANCH_INDIRECT_CALL)
+            //     fetch_resume_cycle = current_cycle + 2;
+            //else
+            //     fetch_resume_cycle = current_cycle + 2;
+		        #ifdef HIER_OTP_CACHE
+              // if it is a L1_OTP_Cache hit
+              // penalty is zero cycle, however, if it is an L1 OTP cache
+              // miss, penalty is 1 cycle	
+              //printf ("L1 BTB hit \n");
+                if (L1_OTP_hit)
+                    fetch_resume_cycle = current_cycle + 1;
+                else if (L2_OTP_hit)
+                    fetch_resume_cycle = current_cycle + 1 + L2_OTP_CACHE_LAT;
+                else 
+                    fetch_resume_cycle = current_cycle + 1 + CIPHER_COMP_LAT;
+		        #else
+                	 fetch_resume_cycle = current_cycle + 1;
+		        #endif
+                 //printf (" L1 BTB hit \n");
                }
-	   #endif
-      }
+	    #endif
     }
+  }
     
     //if (arch_instr.branch_taken)
     //	    printf (" Taken Branch encountered\n");
-    // std::cout << " btb_update by " << arch_instr.ip << " ";
     impl_update_btb(arch_instr.ip, arch_instr.branch_target, arch_instr.branch_taken, arch_instr.branch_type);
     impl_last_branch_result(arch_instr.ip, arch_instr.branch_target, arch_instr.branch_taken, arch_instr.branch_type);
   }
@@ -491,13 +628,14 @@ long O3_CPU::decode_instruction()
       // These branches detect the misprediction at decode
       if ((db_entry.branch_type == BRANCH_DIRECT_JUMP) || (db_entry.branch_type == BRANCH_DIRECT_CALL)
           || (((db_entry.branch_type == BRANCH_CONDITIONAL) || (db_entry.branch_type == BRANCH_OTHER)) && db_entry.branch_taken == db_entry.branch_prediction)
-	  || (!db_entry.is_branch && db_entry.branch_prediction)
+          || (!db_entry.is_branch && db_entry.branch_prediction)
           || (db_entry.branch_type == BRANCH_RETURN && db_entry.ras_target == db_entry.branch_target)
           || ((db_entry.branch_type == BRANCH_INDIRECT || db_entry.branch_type == BRANCH_INDIRECT_CALL)  && db_entry.ibt_target == db_entry.branch_target)) {
+
         // clear the branch_mispredicted bit so we don't attempt to resume fetch again at execute
         db_entry.branch_mispredicted = 0;
         // pay misprediction penalty
-        this->fetch_resume_cycle = this->current_cycle + BRANCH_MISPREDICT_PENALTY;
+        this->fetch_resume_cycle = this->current_cycle + BRANCH_MISPREDICT_PENALTY + SHADOW_TAG_MISPRED_LAT;
       }
     }
 
@@ -748,7 +886,7 @@ void O3_CPU::do_complete_execution(ooo_model_instr& instr)
   }
 
   if (instr.branch_mispredicted)
-    fetch_resume_cycle = current_cycle + BRANCH_MISPREDICT_PENALTY;
+    fetch_resume_cycle = current_cycle + BRANCH_MISPREDICT_PENALTY + SHADOW_TAG_MISPRED_LAT;
 }
 
 long O3_CPU::complete_inflight_instruction()

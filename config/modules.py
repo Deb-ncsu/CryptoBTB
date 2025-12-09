@@ -56,7 +56,7 @@ def get_branch_data(module_name):
     return data_getter('bpred', module_name, ('initialize_branch_predictor', 'last_branch_result', 'predict_branch'))
 
 def get_btb_data(module_name):
-    return data_getter('btb', module_name, ('initialize_btb', 'update_btb', 'btb_prediction', 'invalidate_btb', 'ras_prediction', 'ibt_prediction'))
+    return data_getter('btb', module_name, ('initialize_btb', 'update_btb', 'btb_prediction', 'L1_otp_cache_hit', 'L2_otp_cache_hit', 'get_cur_cipher', 'get_ciphers', 'L1_rp_cache_hit_for_l2BTB', 'L2_rp_cache_hit_for_l2BTB','get_cmprsd_tag','get_orig_tag','ras_prediction','ibt_prediction','get_cmprsd_tag_otp_cache','get_orig_tag_otp_cache'))
 
 def get_pref_data(module_name, is_instruction_cache=False):
     prefix = 'ipref' if is_instruction_cache else 'pref'
@@ -171,10 +171,19 @@ def get_ooo_cpu_module_lines(branch_data, btb_data):
     btb_variant_data = [
         ('initialize_btb',),
         ('update_btb', (('uint64_t','ip'), ('uint64_t','predicted_target'), ('uint8_t','taken'), ('uint8_t','branch_type'))),
-        ('btb_prediction', (('uint64_t','ip'), ('int&','index_collision'), ('int&','tag_collision')), 'std::tuple<uint64_t, uint8_t, uint8_t>', 'champsim::detail::take_last'),
+        ('btb_prediction', (('uint64_t','ip'),('bool','is_branch'),('int&','index_collision'),('int&','tag_collision')), 'std::tuple<uint64_t, uint8_t, uint8_t>', 'champsim::detail::take_last'),
+        ('get_cur_cipher', (('uint64_t','ipRandCache'),('uint64_t','key'), ('uint32_t','region_offset')), 'uint64_t', 'champsim::detail::take_last'),
+        ('get_ciphers', (('uint64_t','ipRandCache'),('uint64_t','cur_key'),('uint64_t','prev_key')), 'std::pair<uint64_t, uint64_t>', 'champsim::detail::take_last'),
+        ('get_cmprsd_tag_otp_cache', (('uint64_t','ipRandCache'),('uint64_t','region_offset'),('uint64_t','index_width')), 'uint64_t', 'champsim::detail::take_last'),
+        ('get_orig_tag_otp_cache', (('uint64_t','ipRandCache'),('uint64_t','region_offset'),('uint64_t','index_width')), 'uint64_t', 'champsim::detail::take_last'),
+        ('L1_otp_cache_hit', (('uint64_t','ip'),), 'bool', 'champsim::detail::take_last'),
+        ('L2_otp_cache_hit', (('uint64_t','ip'),), 'bool', 'champsim::detail::take_last'),
+        ('L1_rp_cache_hit_for_l2BTB', (('uint64_t','ip'),), 'bool', 'champsim::detail::take_last'),
+        ('L2_rp_cache_hit_for_l2BTB', (('uint64_t','ip'),), 'bool', 'champsim::detail::take_last'),
         ('ras_prediction', (('uint64_t','ip'),), 'uint64_t', 'champsim::detail::take_last'),
-        ('ibt_prediction', (('uint64_t','ip'),), 'uint64_t', 'champsim::detail::take_last'), 
-        ('invalidate_btb', (('uint64_t','ip'),))
+        ('ibt_prediction', (('uint64_t','ip'),), 'uint64_t', 'champsim::detail::take_last'),
+        ('get_cmprsd_tag', (('uint64_t','orig_ip'), ('uint64_t','tag0_width'), ('uint64_t','tag0_start_pos')), 'std::pair<uint64_t, bool>', 'champsim::detail::take_last'),
+        ('get_orig_tag', (('uint64_t','cmprsd_ip'), ('uint64_t','tag0_width')), 'uint64_t', 'champsim::detail::take_last')
     ]
 
     classname = 'O3_CPU::module_model<' + branch_varname + ', ' + btb_varname + '>'

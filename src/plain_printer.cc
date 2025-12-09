@@ -37,12 +37,11 @@ void champsim::plain_printer::print(O3_CPU::stats_type stats)
 
   fmt::print(stream, "\n{} cumulative IPC: {:.4g} instructions: {} cycles: {}\n", stats.name, std::ceil(stats.instrs()) / std::ceil(stats.cycles()),
              stats.instrs(), stats.cycles());
-  fmt::print(stream, "{} Branch Prediction Accuracy: {:.4g}% MPKI: {:.4g} L1BTBMPKI: {:.4g} BTB_MPKI: {:.4g} L1OTP_MISS: {:.4g} L2OTP_MISS: {:.4g} type_confusion_miss: {:.4g} index_collision: {:.4g} tag_collision: {:.4g} cond_match_uncond: {:.4g} Average ROB Occupancy at Mispredict: {:.4g}\n", stats.name,
+  fmt::print(stream, "{} Branch Prediction Accuracy: {:.4g}% MPKI: {:.4g} L1BTBMPKI: {:.4g} BTB_MPKI: {:.4g} L1OTP_MISS: {:.4g} L2OTP_MISS: {:.4g} L1OTP_MISS_L2: {:.4g} L2OTP_MISS_L2: {:.4g} type_confusion_miss: {:.4g} index_collision: {:.4g} tag_collision: {:.4g} non_branch_type_confusion_miss: {:.4g} Average ROB Occupancy at Mispredict: {:.4g}\n", stats.name,
              (100.0 * std::ceil(total_branch - total_mispredictions)) / total_branch, (1000.0 * total_mispredictions) / std::ceil(stats.instrs()),
-             (1000.0 * std::ceil(stats.L1btb_miss)) / std::ceil(stats.instrs()), (1000.0 * std::ceil(stats.btb_miss)) / std::ceil(stats.instrs()), (1000.0 * std::ceil(stats.L1otp_miss)) / std::ceil(stats.instrs()), (1000.0 * std::ceil(stats.L2otp_miss)) / std::ceil(stats.instrs()), (1000.0 * std::ceil(stats.branch_type_confusion)) / std::ceil(stats.instrs()), (1000.0 * std::ceil(stats.index_collision)) / std::ceil(stats.instrs()), (1000.0 * std::ceil(stats.tag_collision)) / std::ceil(stats.instrs()), (1000.0 * std::ceil(stats.cond_match_uncond)) / std::ceil(stats.instrs()),  std::ceil(stats.total_rob_occupancy_at_branch_mispredict) / total_mispredictions);
-
+             (1000.0 * std::ceil(stats.L1btb_miss)) / std::ceil(stats.instrs()), (1000.0 * std::ceil(stats.btb_miss)) / std::ceil(stats.instrs()), (1000.0 * std::ceil(stats.L1otp_miss)) / std::ceil(stats.instrs()), (1000.0 * std::ceil(stats.L2otp_miss)) / std::ceil(stats.instrs()), (1000.0 * std::ceil(stats.L1otp_miss_L2BTB)) / std::ceil(stats.instrs()), (1000.0 * std::ceil(stats.L2otp_miss_L2BTB)) / std::ceil(stats.instrs()), (1000.0 * std::ceil(stats.branch_type_confusion)) / std::ceil(stats.instrs()), (1000.0 * std::ceil(stats.index_collision)) / std::ceil(stats.instrs()), (1000.0 * std::ceil(stats.tag_collision)) / std::ceil(stats.instrs()), (1000.0 * std::ceil(stats.non_branch_type_confusion)) / std::ceil(stats.instrs()), std::ceil(stats.total_rob_occupancy_at_branch_mispredict) / total_mispredictions);
   fmt::print(stream, "\n Btb hit but incorrect target: {}\n", stats.btb_hit_incorrect_target);
-  fmt::print(stream, "\n total dynamic branches: {:.4g}\n", total_branch);
+  fmt::print(stream, "\n total dynamic branches: {}\n", total_branch);
   fmt::print(stream, "\n Total decode stall cycles with no available instructions: {}, decode full {} \n", stats.decode_stalls, stats.decode_full);
   std::vector<double> mpkis;
   std::transform(std::begin(stats.branch_type_misses), std::end(stats.branch_type_misses), std::back_inserter(mpkis),
